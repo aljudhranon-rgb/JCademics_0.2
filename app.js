@@ -458,6 +458,7 @@ async function syncEntireProgress() {
 }
 
 async function syncProgress(payload) {
+    if (navigator.onLine === false) return;
     if (!supabaseClient || !state.currentUser) throw new Error('Sign in before syncing progress.');
     const { error } = await supabaseClient.rpc('save_jcad_progress', {
         p_course_name: payload.courseName,
@@ -593,6 +594,10 @@ async function handleAuthSubmit(mode) {
     }
 
     try {
+        if (navigator.onLine === false) {
+            message.textContent = 'Cloud login is unavailable while offline. You can continue using guest mode.';
+            return;
+        }
         if (!supabaseClient) {
             message.textContent = 'Cloud account access is unavailable. Check your internet connection and try again.';
             return;
@@ -1784,6 +1789,6 @@ render();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=20261213-offline-fix2').catch(() => {});
 
 }
