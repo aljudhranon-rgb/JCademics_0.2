@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#071827">
+    <title>JCad Academy</title>
+    <link rel="stylesheet" href="style.css?v=20261213-320-fix">
+</head>
+<body>
+    <div class="app-shell">
+        <header class="topbar">
+            <button class="mobile-menu" id="mobileMenu" aria-label="Open menu">&#9776;</button>
+            <a class="brand" href="#home" data-view="home">JCad <span>Academy</span></a>
+            <div class="top-actions">
+                <div class="xp-pill"><span class="xp-dot"></span> XP: <strong id="xpValue">0</strong></div>
+                <button class="top-button theme-toggle" id="themeToggle" type="button" aria-label="Toggle theme">
+                    <span id="themeIcon" aria-hidden="true">☀️</span>
+                </button>
+                <button class="top-button" id="loginButton" type="button">Login</button>
+                <button class="top-button home-button" data-view="home">Home</button>
+                <button class="top-button courses-button" data-view="courses">Courses</button>
+            </div>
+        </header>
+
+        <div class="workspace">
+            <aside class="sidebar" id="sidebar">
+                <div class="sidebar-heading">Menu</div>
+                <nav class="side-nav" aria-label="Main navigation">
+                    <button class="side-link active" data-view="home"><span class="nav-icon">&#8962;</span> Home</button>
+                    <button class="side-link" data-view="courses"><span class="nav-icon">&#9638;</span> Courses</button>
+                    <button class="side-link" data-course="Beginner"><span class="nav-icon">&#9749;</span> Beginner</button>
+                    <button class="side-link" data-course="Intermediate"><span class="nav-icon">&#9881;</span> Intermediate</button>
+                    <button class="side-link" data-course="Expert"><span class="nav-icon">&#9733;</span> Expert</button>
+                </nav>
+                <div class="sidebar-footer">
+                    <span class="status-dot"></span>
+                    <span>Progress locked by level!</span>
+                </div>
+            </aside>
+
+            <main class="main-content" id="mainContent">
+                <section class="hero">
+                    <div class="hero-content">
+                        <div class="eyebrow">Offline learning workspace</div>
+                        <h1>Learn Java. Build skills. Level up.</h1>
+                        <p>Master Java through books, quizzes, and hands-on coding challenges.</p>
+                        <button class="primary-button" type="button">Start Learning <span aria-hidden="true">&#8594;</span></button>
+                    </div>
+                </section>
+                <section class="feature-grid">
+                    <article class="feature-card"><div class="feature-icon">&#9638;</div><h3>5 books per course</h3><p>Real learning steps to build knowledge.</p></article>
+                    <article class="feature-card"><div class="feature-icon">?</div><h3>10 quiz questions</h3><p>Check your understanding after each lesson.</p></article>
+                    <article class="feature-card"><div class="feature-icon">&lt;/&gt;</div><h3>Hands-on practice</h3><p>Solve coding tasks and earn progress.</p></article>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="modalBackdrop">
+        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+            <button class="modal-close" id="modalClose" aria-label="Close">&times;</button>
+            <div id="modalContent"></div>
+        </section>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="./app.js?v=20261213-320-fix"></script>
+</body>
+</html>
