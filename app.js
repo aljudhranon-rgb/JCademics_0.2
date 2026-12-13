@@ -318,8 +318,9 @@ const themeToggle = document.getElementById('themeToggle');
 
 const themeIcon = document.getElementById('themeIcon');
 
-const LOCAL_USERS_KEY = 'jcad-local-users';
-const LOCAL_SESSION_KEY = 'jcad-local-session';
+const supabaseClient = window.JCAD_SUPABASE_URL && window.JCAD_SUPABASE_ANON_KEY && window.supabase
+    ? window.supabase.createClient(window.JCAD_SUPABASE_URL, window.JCAD_SUPABASE_ANON_KEY)
+    : null;
 
 function localAccountKey(username) {
     return username.trim().toLowerCase();
@@ -329,20 +330,22 @@ function validUsername(username) {
     return /^[a-zA-Z0-9_]{3,20}$/.test(username);
 }
 
-function randomSalt() {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function hashPassword(password, salt) {
-    if (!crypto.subtle) throw new Error('Secure local accounts are unavailable in this browser.');
-    const bytes = new TextEncoder().encode(`${salt}:${password}`);
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 function progressKey(username) {
     return `jcad-progress:${localAccountKey(username)}`;
+}
+
+function syntheticEmail(username) {
+    return `${localAccountKey(username)}@jcad.local`;
+}
+
+function mapSupabaseUser(user) {
+    const username = user.user_metadata?.username || user.email?.split('@')[0] || 'Learner';
+    return {
+        id: user.id,
+        username,
+        displayName: user.user_metadata?.display_name || username,
+        role: 'learner'
+    };
 }
 
 function applyAccountProgress(progress) {
@@ -370,13 +373,114 @@ function loadAccountProgress(username) {
     applyAccountProgress(readStoredObject(progressKey(username)));
 }
 
-async function syncProgress() {
+function guestProgress() {
+    return {
+        read: readStoredObject('jcad-read'),
+        scores: readStoredObject('jcad-scores'),
+        tasks: readStoredObject('jcad-verified-tasks'),
+        drafts: readStoredObject('jcad-drafts')
+    };
+}
+
+function mergeProgressData(...sources) {
+    const merged = { read: {}, scores: {}, tasks: {}, drafts: {} };
+    sources.forEach(source => {
+        if (!source || typeof source !== 'object') return;
+        Object.entries(source.read || {}).forEach(([course, value]) => {
+            merged.read[course] = Math.max(Number(merged.read[course] || 0), Number(value || 0));
+        });
+        Object.entries(source.scores || {}).forEach(([course, value]) => {
+            merged.scores[course] = Math.max(Number(merged.scores[course] || 0), Number(value || 0));
+        });
+        Object.entries(source.tasks || {}).forEach(([course, values]) => {
+            const current = Array.isArray(merged.tasks[course]) ? merged.tasks[course] : [];
+            const incoming = Array.isArray(values) ? values : [];
+            merged.tasks[course] = Array.from({ length: 5 }, (_, index) => Boolean(current[index] || incoming[index]));
+        });
+        Object.entries(source.drafts || {}).forEach(([course, values]) => {
+            const current = Array.isArray(merged.drafts[course]) ? merged.drafts[course] : [];
+            const incoming = Array.isArray(values) ? values : [];
+            merged.drafts[course] = Array.from({ length: 5 }, (_, index) => {
+                if (typeof incoming[index] === 'string') return incoming[index];
+                return current[index];
+            });
+        });
+    });
+    return merged;
+}
+
+function cloudProgressToData(rows) {
+    const progress = { read: {}, scores: {}, tasks: {} };
+    (rows || []).forEach(row => {
+        progress.read[row.course_name] = Number(row.lessons_read || 0);
+        progress.scores[row.course_name] = Number(row.quiz_score || 0);
+        progress.tasks[row.course_name] = Array.from({ length: 5 }, (_, index) => Boolean(row.task_completion?.[index]));
+    });
+    return progress;
+}
+
+async function loadCloudProgress() {
+    if (!supabaseClient || !state.currentUser) throw new Error('Sign in before syncing progress.');
+    const { data, error } = await supabaseClient
+        .from('jcad_course_progress')
+        .select('course_name, lessons_read, quiz_score, task_completion')
+        .eq('user_id', state.currentUser.id);
+    if (error) throw error;
+    return cloudProgressToData(data);
+}
+
+async function syncEntireProgress() {
+    if (!supabaseClient || !state.currentUser) return;
+    for (const courseName of ['Beginner', 'Intermediate', 'Expert']) {
+        const lessonsRead = Number(state.read[courseName] || 0);
+        const quizScore = Number(state.scores[courseName] || 0);
+        if (lessonsRead > 0 || quizScore > 0) {
+            const { error } = await supabaseClient.rpc('save_jcad_progress', {
+                p_course_name: courseName,
+                p_lesson_index: lessonsRead > 0 ? lessonsRead - 1 : null,
+                p_quiz_score: quizScore > 0 ? quizScore : null,
+                p_task_index: null
+            });
+            if (error) throw error;
+        }
+        const tasks = Array.isArray(state.tasks[courseName]) ? state.tasks[courseName] : [];
+        for (let index = 0; index < tasks.length; index++) {
+            if (!tasks[index]) continue;
+            const { error } = await supabaseClient.rpc('save_jcad_progress', {
+                p_course_name: courseName,
+                p_lesson_index: null,
+                p_quiz_score: null,
+                p_task_index: index
+            });
+            if (error) throw error;
+        }
+    }
+}
+
+async function syncProgress(payload) {
+    if (!supabaseClient || !state.currentUser) throw new Error('Sign in before syncing progress.');
+    const { error } = await supabaseClient.rpc('save_jcad_progress', {
+        p_course_name: payload.courseName,
+        p_lesson_index: payload.lessonIndex ?? null,
+        p_quiz_score: payload.quizScore ?? null,
+        p_task_index: payload.taskCompleted ? payload.taskIndex : null
+    });
+    if (error) throw error;
+    const cloudProgress = await loadCloudProgress();
+    applyAccountProgress(mergeProgressData(readStoredObject(progressKey(state.currentUser.username)), cloudProgress));
     saveProgress();
 }
 
-function clearSignedInState() {
+async function clearSignedInState() {
+    if (supabaseClient) {
+        try {
+            await supabaseClient.auth.signOut();
+        } catch (error) {
+            showToast('Logged out locally, but cloud sign-out failed.');
+        }
+    }
     state.currentUser = null;
-    localStorage.removeItem(LOCAL_SESSION_KEY);
+    localStorage.removeItem('jcad-local-session');
     applyAccountProgress({
         read: readStoredObject('jcad-read'),
         scores: readStoredObject('jcad-scores'),
@@ -385,41 +489,61 @@ function clearSignedInState() {
     });
 }
 
-function setLocalSession(username) {
+function setCloudSession(user) {
+    const mappedUser = mapSupabaseUser(user);
     state.currentUser = {
-        id: localAccountKey(username),
-        username,
-        displayName: username,
-        role: 'learner'
+        ...mappedUser,
+        id: user.id
     };
-    localStorage.setItem(LOCAL_SESSION_KEY, localAccountKey(username));
+    localStorage.setItem('jcad-local-session', mappedUser.username);
 }
 
-async function activateLocalSession(username, isNewAccount, isReturning = false) {
-    setLocalSession(username);
-    if (isNewAccount) {
-        saveProgress();
-    } else {
-        loadAccountProgress(username);
+async function activateCloudSession(session, mode) {
+    if (!session?.user) return;
+    setCloudSession(session.user);
+    const username = state.currentUser.username;
+    const accountLocal = readStoredObject(progressKey(username));
+    let combined = accountLocal;
+
+    if (mode === 'create' || mode === 'login') {
+        combined = mergeProgressData(accountLocal, guestProgress());
     }
+
+    let cloudProgress = {};
+    try {
+        cloudProgress = await loadCloudProgress();
+    } catch (error) {
+        if (navigator.onLine) showToast('Cloud progress could not load. Local progress is still available.');
+    }
+
+    combined = mergeProgressData(combined, cloudProgress);
+    applyAccountProgress(combined);
+    saveProgress();
+
+    if (navigator.onLine) {
+        try {
+            await syncEntireProgress();
+        } catch (error) {
+            showToast('Progress is saved on this device, but cloud sync failed.');
+        }
+    }
+
     closeModal();
     render();
-    showWelcomePopup(username, isReturning);
+    showWelcomePopup(username, mode === 'login');
 }
 
 async function loadSession() {
-    const sessionKey = localStorage.getItem(LOCAL_SESSION_KEY);
-    const users = readStoredObject(LOCAL_USERS_KEY);
-    const account = sessionKey ? users[sessionKey] : null;
-
-    if (account) {
-        setLocalSession(account.username);
-        loadAccountProgress(account.username);
-        render();
-        showWelcomePopup(account.username);
-    } else {
-        localStorage.removeItem(LOCAL_SESSION_KEY);
-        render();
+    render();
+    if (!supabaseClient) return;
+    try {
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
+        if (data.session) {
+            await activateCloudSession(data.session, 'restore');
+        }
+    } catch (error) {
+        showToast('Your saved account could not be restored. You can still use guest mode.');
     }
 }
 
@@ -428,7 +552,6 @@ async function handleAuthSubmit(mode) {
     const password = document.getElementById('authPassword').value;
     const message = document.getElementById('authMessage');
     const key = localAccountKey(username);
-    const users = readStoredObject(LOCAL_USERS_KEY);
 
     if (!validUsername(username)) {
         message.textContent = 'Use 3–20 letters, numbers, or underscores for your username.';
@@ -440,30 +563,38 @@ async function handleAuthSubmit(mode) {
     }
 
     try {
+        if (!supabaseClient) {
+            message.textContent = 'Cloud account access is unavailable. Check your internet connection and try again.';
+            return;
+        }
         if (mode === 'register') {
-            if (users[key]) {
-                message.textContent = 'That username already exists. Choose Login instead.';
+            const { data, error } = await supabaseClient.auth.signUp({
+                email: syntheticEmail(username),
+                password,
+                options: {
+                    data: { username: key, display_name: username }
+                }
+            });
+            if (error) throw error;
+            if (!data.session) {
+                message.textContent = 'Account created, but email confirmation is enabled. Disable email confirmation in Supabase Auth settings to use username/password accounts without email.';
                 return;
             }
-            const salt = randomSalt();
-            users[key] = {
-                username,
-                passwordHash: await hashPassword(password, salt),
-                salt
-            };
-            writeStoredObject(LOCAL_USERS_KEY, users);
-            await activateLocalSession(username, true);
+            await activateCloudSession(data.session, 'create');
             return;
         }
 
-        const account = users[key];
-        if (!account || account.passwordHash !== await hashPassword(password, account.salt)) {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+            email: syntheticEmail(username),
+            password
+        });
+        if (error) {
             message.textContent = 'Username or password is incorrect.';
             return;
         }
-        await activateLocalSession(account.username, false, true);
+        await activateCloudSession(data.session, 'login');
     } catch (error) {
-        message.textContent = error.message || 'Unable to use local account access.';
+        message.textContent = error.message || 'Unable to access your cloud account.';
     }
 }
 
@@ -471,7 +602,7 @@ function openLoginModal(initialMessage = '') {
     modalContent.innerHTML = `
         <div class="eyebrow">Learner access</div>
         <h2>Welcome to JCad Academy</h2>
-        <p class="muted">Create a username and password to keep your learning progress on this device.</p>
+        <p class="muted">Create a username and password to keep your learning progress across devices.</p>
         <div class="auth-form" style="display:grid; gap:12px; margin-top:18px;">
             <label style="display:grid; gap:6px; color:var(--white); font-weight:700;">
                 Username
