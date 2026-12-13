@@ -472,7 +472,7 @@ async function syncProgress(payload) {
 }
 
 async function clearSignedInState() {
-    if (supabaseClient) {
+    if (navigator.onLine !== false && supabaseClient) {
         try {
             await supabaseClient.auth.signOut();
         } catch (error) {
@@ -481,6 +481,7 @@ async function clearSignedInState() {
     }
     state.currentUser = null;
     localStorage.removeItem('jcad-local-session');
+    localStorage.removeItem('jcad-cloud-session');
     applyAccountProgress({
         read: readStoredObject('jcad-read'),
         scores: readStoredObject('jcad-scores'),
@@ -496,6 +497,28 @@ function setCloudSession(user) {
         id: user.id
     };
     localStorage.setItem('jcad-local-session', mappedUser.username);
+    writeStoredObject('jcad-cloud-session', {
+        id: user.id,
+        username: mappedUser.username,
+        displayName: mappedUser.displayName
+    });
+}
+
+function restoreOfflineSession() {
+    const savedSession = readStoredObject('jcad-cloud-session');
+    if (!savedSession.id || !savedSession.username) return false;
+
+    state.currentUser = {
+        id: savedSession.id,
+        username: savedSession.username,
+        displayName: savedSession.displayName || savedSession.username,
+        role: 'learner'
+    };
+    localStorage.setItem('jcad-local-session', savedSession.username);
+    loadAccountProgress(savedSession.username);
+    render();
+    showWelcomePopup(savedSession.username);
+    return true;
 }
 
 async function activateCloudSession(session, mode) {
@@ -535,7 +558,14 @@ async function activateCloudSession(session, mode) {
 
 async function loadSession() {
     render();
-    if (!supabaseClient) return;
+    if (navigator.onLine === false) {
+        restoreOfflineSession();
+        return;
+    }
+    if (!supabaseClient) {
+        restoreOfflineSession();
+        return;
+    }
     try {
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
@@ -1710,7 +1740,7 @@ document.getElementById('loginButton').addEventListener('click', async () => {
     const loginButton = document.getElementById('loginButton');
 
     if (state.currentUser) {
-        clearSignedInState();
+        await clearSignedInState();
 
         if (loginButton) {
 
