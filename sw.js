@@ -1,6 +1,6 @@
-const CACHE_NAME = 'jcad-academy-v23';
-const APP_FILES = ['./', './index.html', './style.css?v=20261213-320-fix', './app.js?v=20261213-320-fix'];
-const OFFLINE_ORIGINS = ['https://cjrtnc.leaningtech.com', 'https://browsercode.io'];
+const CACHE_NAME = 'jcad-academy-v24';
+const APP_FILES = ['./', './index.html', './style.css?v=20261213-supabase', './supabase-config.js?v=20261213-supabase', './app.js?v=20261213-supabase'];
+const OFFLINE_ORIGINS = ['https://cdn.jsdelivr.net', 'https://cjrtnc.leaningtech.com', 'https://browsercode.io'];
 
 async function serveRangeRequest(request) {
     const fullRequest = new Request(request.url, { mode: 'cors', credentials: 'omit' });
